@@ -1,0 +1,159 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Vizag KFC Locator (Complete)</title>
+    <style>
+        body { font-family: system-ui, sans-serif; max-width: 600px; margin: 40px auto; padding: 20px; background: #f9f9f9; }
+        .card { background: white; padding: 30px; border-radius: 12px; box-shadow: 0 4px 15px rgba(0,0,0,0.05); text-align: center; }
+        .btn { background: #E84C3D; color: white; border: none; padding: 15px 30px; font-size: 16px; border-radius: 5px; cursor: pointer; transition: background 0.3s; width: 100%; font-weight: bold; }
+        .btn:hover { background: #C0392B; }
+        .btn:disabled { background: #ccc; cursor: not-allowed; }
+        
+        #results { margin-top: 25px; text-align: left; }
+        .store-item { background: #fff; border: 1px solid #eee; padding: 15px; margin-bottom: 10px; border-radius: 8px; display: flex; justify-content: space-between; align-items: center; border-left: 4px solid transparent; }
+        .store-item.nearest { border-left-color: #2ECC71; background: #F8FFF9; }
+        .store-name { font-weight: bold; color: #333; font-size: 1.1em; }
+        .store-distance { color: #E84C3D; font-weight: bold; background: #FDEDEC; padding: 5px 10px; border-radius: 20px; font-size: 0.9em; }
+        #status { margin-top: 15px; font-size: 0.9em; font-weight: bold; }
+        .status-info { color: #2874A6; }
+        .status-warn { color: #B7950B; }
+        .status-error { color: #922B21; }
+    </style>
+</head>
+<body>
+
+    <div class="card">
+        <h1>Find Nearest KFC in Vizag</h1>
+        <p>Scanning all 13 locations for your closest branch.</p>
+        
+        <button class="btn" id="findStoreBtn">Find Nearest Branch</button>
+        <div id="status"></div>
+        <div id="results"></div>
+    </div>
+
+    <script>
+        // The Complete 13-Store Visakhapatnam Database
+        const storeDatabase = [
+            { name: "Beach Road (Pandurangapuram)", lat: 17.7150, lon: 83.3320 },
+            { name: "Dwaraka Nagar (Near RTC Complex)", lat: 17.7261, lon: 83.3006 },
+            { name: "Maddilapalem (Central Mall)", lat: 17.7341, lon: 83.3188 },
+            { name: "Diamond Park (Sri Nagar)", lat: 17.7280, lon: 83.3050 },
+            { name: "Suryabagh (Alipuram)", lat: 17.7120, lon: 83.2980 },
+            { name: "MVP Colony (Sector 3)", lat: 17.7445, lon: 83.3364 },
+            { name: "NAD Kotha Road", lat: 17.7494, lon: 83.2206 },
+            { name: "New Gajuwaka (GNT Road)", lat: 17.6896, lon: 83.2001 },
+            { name: "Gajuwaka (CMR Mall)", lat: 17.6860, lon: 83.1950 },
+            { name: "Kurmannapalem (Main Road)", lat: 17.6480, lon: 83.1550 },
+            { name: "Sujatha Nagar (Ganesh Nagar)", lat: 17.7780, lon: 83.2180 },
+            { name: "Yendada (Main Road)", lat: 17.7735, lon: 83.3514 },
+            { name: "Madhurawada (Midhilapuri)", lat: 17.8188, lon: 83.3644 }
+        ];
+
+        const btn = document.getElementById('findStoreBtn');
+        const statusDiv = document.getElementById('status');
+        const resultsDiv = document.getElementById('results');
+
+        btn.addEventListener('click', () => {
+            btn.disabled = true;
+            statusDiv.textContent = 'Acquiring GPS signal...';
+            statusDiv.className = 'status-info';
+            resultsDiv.innerHTML = '';
+
+            let locationFound = false;
+
+            const fallbackTimer = setTimeout(() => {
+                if (!locationFound) {
+                    statusDiv.textContent = 'GPS is slow. Using network location...';
+                    statusDiv.className = 'status-warn';
+                    fetchNetworkLocation();
+                }
+            }, 4000);
+
+            if (navigator.geolocation) {
+                navigator.geolocation.getCurrentPosition(
+                    (position) => {
+                        if (!locationFound) {
+                            locationFound = true;
+                            clearTimeout(fallbackTimer);
+                            processUserLocation(position.coords.latitude, position.coords.longitude, "GPS");
+                        }
+                    },
+                    (err) => {
+                        if (!locationFound) {
+                            locationFound = true;
+                            clearTimeout(fallbackTimer);
+                            console.warn("GPS Failed:", err.message);
+                            fetchNetworkLocation();
+                        }
+                    },
+                    { enableHighAccuracy: false, timeout: 4000, maximumAge: 60000 }
+                );
+            } else {
+                fetchNetworkLocation();
+            }
+        });
+
+        function fetchNetworkLocation() {
+            fetch('https://ipapi.co/json/')
+                .then(response => response.json())
+                .then(data => {
+                    if (data.latitude && data.longitude) {
+                        processUserLocation(data.latitude, data.longitude, "Network");
+                    } else {
+                        throw new Error("Invalid network data");
+                    }
+                })
+                .catch(err => {
+                    statusDiv.textContent = "Unable to detect location. Please check your connection.";
+                    statusDiv.className = 'status-error';
+                    btn.disabled = false;
+                });
+        }
+
+        function processUserLocation(userLat, userLon, method) {
+            statusDiv.textContent = `Calculating distances... (Located via ${method})`;
+            statusDiv.className = 'status-info';
+
+            storeDatabase.forEach(store => {
+                store.distanceFromUser = calculateHaversineDistance(userLat, userLon, store.lat, store.lon);
+            });
+
+            storeDatabase.sort((a, b) => a.distanceFromUser - b.distanceFromUser);
+
+            setTimeout(() => {
+                statusDiv.textContent = `Found ${storeDatabase.length} stores in Vizag. Showing top 3:`;
+                renderResults(storeDatabase.slice(0, 3));
+                btn.disabled = false;
+            }, 500); 
+        }
+
+        function renderResults(topStores) {
+            resultsDiv.innerHTML = '';
+            topStores.forEach((store, index) => {
+                const div = document.createElement('div');
+                div.className = index === 0 ? 'store-item nearest' : 'store-item'; 
+                
+                div.innerHTML = `
+                    <div>
+                        <div class="store-name">${index === 0 ? '📍 ' : ''}${store.name}</div>
+                    </div>
+                    <div class="store-distance">${store.distanceFromUser.toFixed(2)} km</div>
+                `;
+                resultsDiv.appendChild(div);
+            });
+        }
+
+        function calculateHaversineDistance(lat1, lon1, lat2, lon2) {
+            const R = 6371; 
+            const dLat = (lat2 - lat1) * Math.PI / 180;
+            const dLon = (lon2 - lon1) * Math.PI / 180;
+            const a = Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+                      Math.cos(lat1 * Math.PI / 180) * Math.cos(lat2 * Math.PI / 180) *
+                      Math.sin(dLon / 2) * Math.sin(dLon / 2);
+            return R * (2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a)));
+        }
+    </script>
+</body>
+</html>
